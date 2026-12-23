@@ -154,7 +154,7 @@ jobs:
                       setPadding(48, 80, 48, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "G3Q Caption AI (Groq Free)"
+                      text = "G3Q Caption AI (Groq Qwen)"
                       textSize = 24f
                       setTypeface(null, Typeface.BOLD)
                   }
@@ -317,7 +317,7 @@ jobs:
                       .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Img")))
 
                   val json = JSONObject().apply {
-                      put("model", "llama-3.2-11b-vision-preview")
+                      put("model", "qwen/qwen3.8-27b")
                       put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArray)))
                       put("temperature", 0.0)
                       put("max_tokens", 100)
