@@ -154,8 +154,8 @@ jobs:
                       setPadding(48, 80, 48, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "G3Q Caption AI (Groq Qwen)"
-                      textSize = 24f
+                      text = "G3Q Caption AI (Accurate Mode)"
+                      textSize = 22f
                       setTypeface(null, Typeface.BOLD)
                   }
                   apiKeyInput = EditText(this).apply {
@@ -274,7 +274,7 @@ jobs:
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                       else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-                  ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 120 }
+                  ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 100 }
 
                   floatingView = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
@@ -294,7 +294,7 @@ jobs:
               }
 
               private fun captureAndAskAI() {
-                  captionText.text = "Scanning..."
+                  captionText.text = "Reading carefully..."
                   val image = imageReader?.acquireLatestImage() ?: run { captionText.text = "Retry tap"; return }
                   val planes = image.planes
                   val buffer = planes[0].buffer
@@ -304,14 +304,19 @@ jobs:
                   val bitmap = Bitmap.createBitmap(image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
                   bitmap.copyPixelsFromBuffer(buffer)
                   image.close()
-                  val scaled = Bitmap.createScaledBitmap(bitmap, 768, 768, true)
+
+                  // Proportional resize (sharp text + fewer tokens)
+                  val targetWidth = 540
+                  val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
+                  val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+
                   val out = ByteArrayOutputStream()
-                  scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+                  scaled.compress(Bitmap.CompressFormat.JPEG, 65, out)
                   sendToGroq(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
               }
 
               private fun sendToGroq(base64Img: String) {
-                  val prompt = "You are a fast G3Q quiz analyzer (Gujarati & English). Return ONLY the exact answer caption, no explanation: MCQ: exact winning option, True/False: TRUE or FALSE, Fill blanks: 1:word | 2:word, Match pairs: short A->B pairs, Order: SEQ: 3->1->4->2"
+                  val prompt = "You are an expert Indian & Gujarat GK quiz solver (G3Q/G20 quiz in Gujarati & English). Carefully read the entire question, every number/year, and all options in the screenshot. Verify factual accuracy before answering. Return ONLY the final exact answer:\n- True/False: TRUE or FALSE\n- MCQ: exact text of the winning option\n- Order/Sequence: e.g. 3 -> 1 -> 4 -> 2\n- Match pairs: short A->B pairs\nDo NOT explain, do NOT guess randomly."
                   val contentArray = JSONArray()
                       .put(JSONObject().put("type", "text").put("text", prompt))
                       .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Img")))
@@ -320,7 +325,7 @@ jobs:
                       put("model", "qwen/qwen3.8-27b")
                       put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArray)))
                       put("temperature", 0.0)
-                      put("max_tokens", 100)
+                      put("max_tokens", 250)
                   }
                   val url = "https://api.groq.com/openai/v1/chat/completions"
                   val req = Request.Builder()
