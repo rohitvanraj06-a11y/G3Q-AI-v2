@@ -13,21 +13,6 @@ import android.os.*
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
-package com.vanraj.g3qcaption
-
-import android.app.*
-import android.content.*
-import android.graphics.*
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.net.Uri
-import android.os.*
-import android.provider.Settings
-import android.text.InputType
-import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.*
