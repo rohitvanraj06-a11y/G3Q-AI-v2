@@ -140,4 +140,5 @@ jobs:
           import java.io.IOException
 
           class MainActivity : AppCompatActivity() {
-              private lateinit var projectionManager:
+              private lateinit var projec
+          tionManager:
