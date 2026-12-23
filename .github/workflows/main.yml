@@ -155,7 +155,7 @@ jobs:
                       setPadding(48, 80, 48, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "G3Q Caption AI (Gemini Live Search)"
+                      text = "G3Q Caption AI (Gemini 3.5 Live)"
                       textSize = 20f
                       setTypeface(null, Typeface.BOLD)
                   }
@@ -254,7 +254,7 @@ jobs:
                       (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
                   }
                   val notification = Notification.Builder(this, channelId)
-                      .setContentTitle("G3Q Gemini AI Active")
+                      .setContentTitle("G3Q Gemini 3.5 AI Active")
                       .setContentText("Tap floating button to search & solve")
                       .setSmallIcon(android.R.drawable.ic_menu_camera)
                       .build()
@@ -344,7 +344,7 @@ jobs:
                       put("generationConfig", genConfig)
                   }
 
-                  val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+                  val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
                   val req = Request.Builder()
                       .url(url)
                       .addHeader("x-goog-api-key", apiKey)
