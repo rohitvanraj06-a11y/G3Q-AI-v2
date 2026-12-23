@@ -155,7 +155,7 @@ jobs:
                       setPadding(48, 80, 48, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "G3Q Caption AI (Gemini 3.5 Fast)"
+                      text = "G3Q Caption AI (Accurate v2)"
                       textSize = 20f
                       setTypeface(null, Typeface.BOLD)
                   }
@@ -298,28 +298,47 @@ jobs:
               }
 
               private fun captureAndAskGemini() {
-                  captionText.text = "Reading carefully..."
-                  val image = imageReader?.acquireLatestImage() ?: run { captionText.text = "Retry tap"; return }
-                  val planes = image.planes
-                  val buffer = planes[0].buffer
-                  val pixelStride = planes[0].pixelStride
-                  val rowStride = planes[0].rowStride
-                  val rowPadding = rowStride - pixelStride * image.width
-                  val bitmap = Bitmap.createBitmap(image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
-                  bitmap.copyPixelsFromBuffer(buffer)
-                  image.close()
+                  // Overlay temporarily hide karo jethi screenshot ekdam saaf aave
+                  floatingView.visibility = View.INVISIBLE
+                  handler.postDelayed({
+                      val image = imageReader?.acquireLatestImage()
+                      floatingView.visibility = View.VISIBLE
+                      if (image == null) {
+                          captionText.text = "Retry tap"
+                          return@postDelayed
+                      }
+                      captionText.text = "Reading carefully..."
+                      val planes = image.planes
+                      val buffer = planes[0].buffer
+                      val pixelStride = planes[0].pixelStride
+                      val rowStride = planes[0].rowStride
+                      val rowPadding = rowStride - pixelStride * image.width
+                      val bitmap = Bitmap.createBitmap(image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
+                      bitmap.copyPixelsFromBuffer(buffer)
+                      image.close()
 
-                  val targetWidth = 720
-                  val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
-                  val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+                      val targetWidth = 720
+                      val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
+                      val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
 
-                  val out = ByteArrayOutputStream()
-                  scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
-                  sendToGemini(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                      val out = ByteArrayOutputStream()
+                      scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+                      sendToGemini(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                  }, 150)
               }
 
               private fun sendToGemini(base64Img: String) {
-                  val prompt = "You are an expert Indian & Gujarat GK quiz solver (G3Q/G20 quiz in Gujarati & English). Carefully read the entire question, every number, year, and all options in the screenshot. Double-check logical consistency and factual accuracy before replying. Return ONLY the exact final answer, no explanation:\n- True/False: TRUE or FALSE\n- MCQ: exact text of the winning option\n- Order/Sequence: e.g. 1 -> 2 -> 3 -> 4\n- Match pairs: short A -> B pairs (all 4 pairs)\n- Fill blanks: 1:word | 2:word"
+                  val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately.\n" +
+                      "Step 1: Read EVERY left-side item, number/year, and EVERY right-side/bottom option word-for-word.\n" +
+                      "Step 2: For Match Pairs, verify each pair logically and make sure no option is reused.\n" +
+                      "Step 3: For Sentence Order/Sequence, arrange them strictly by chronological year or logical cause-to-effect.\n" +
+                      "Step 4: For MCQ or True/False, verify the exact fact.\n" +
+                      "After thinking, write ONLY the final answer after 'ANS:' in short format:\n" +
+                      "- True/False: TRUE or FALSE\n" +
+                      "- MCQ: exact option text\n" +
+                      "- Order: e.g. 1 -> 2 -> 3 -> 4\n" +
+                      "- Match: short A -> B pairs (all 4 pairs)\n" +
+                      "- Fill blanks: 1:word | 2:word"
 
                   val inlineData = JSONObject()
                       .put("mimeType", "image/jpeg")
@@ -361,7 +380,7 @@ jobs:
                                   } catch (e: Exception) {
                                       resStr.take(140)
                                   }
-                                  captionText.text = "E${response.code}: $msg"
+                                  captionText.text = "E${response.code}:$msg"
                                   return@post
                               }
                               try {
@@ -370,43 +389,5 @@ jobs:
                                   val ans = StringBuilder()
                                   for (i in 0 until resParts.length()) {
                                       val p = resParts.getJSONObject(i)
-                                      if (p.has("text")) ans.append(p.getString("text"))
-                                  }
-                                  val finalAns = ans.toString().trim()
-                                  captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
-                              } catch (e: Exception) {
-                                  captionText.text = "ParseErr: ${resStr.take(100)}"
-                              }
-                          }
-                      }
-                  })
-              }
-
-              override fun onDestroy() {
-                  super.onDestroy()
-                  if (::floatingView.isInitialized) windowManager.removeView(floatingView)
-                  virtualDisplay?.release()
-                  mediaProjection?.stop()
-              }
-          }
-          EOF
-
-      - name: Accept Android Licenses & Install SDK
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: G3Q-Caption-AI-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+                                      if (p.
           
