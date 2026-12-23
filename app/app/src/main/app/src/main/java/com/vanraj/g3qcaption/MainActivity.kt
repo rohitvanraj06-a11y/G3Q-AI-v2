@@ -11,6 +11,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
+import android.text.InputType
 import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.*
@@ -44,13 +45,16 @@ class MainActivity : AppCompatActivity() {
             text = "G3Q Caption AI (Live Web Search)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, 24)
         }
         geminiKeyInput = EditText(this).apply {
-            hint = "Gemini Key (AQ. ...) ahiya paste karo"
+            hint = "1. Gemini Key (AQ. ...) ahiya paste karo"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(prefs.getString("gemini_api_key", ""))
         }
         tavilyKeyInput = EditText(this).apply {
-            hint = "Tavily Search Key (tvly-...) ahiya paste karo"
+            hint = "2. Tavily Key (tvly-...) ahiya paste karo"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(prefs.getString("tavily_api_key", ""))
         }
         val overlayBtn = Button(this).apply {
@@ -242,8 +246,9 @@ class CaptureService : Service() {
     }
 
     private fun searchTavily(query: String, base64Img: String) {
+        val cleanTavilyKey = tavilyKey.replaceFirst(Regex("^Tvly-"), "tvly-").trim()
         val json = JSONObject()
-            .put("api_key", tavilyKey)
+            .put("api_key", cleanTavilyKey)
             .put("query", query)
             .put("search_depth", "basic")
             .put("include_answer", true)
