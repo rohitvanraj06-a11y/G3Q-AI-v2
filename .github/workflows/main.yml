@@ -154,12 +154,12 @@ jobs:
                       setPadding(48, 80, 48, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "G3Q Caption AI"
+                      text = "G3Q Caption AI (Groq Free)"
                       textSize = 24f
                       setTypeface(null, Typeface.BOLD)
                   }
                   apiKeyInput = EditText(this).apply {
-                      hint = "Gemini API Key ahiya paste karo"
+                      hint = "Groq API Key (gsk_...) ahiya paste karo"
                       setText(prefs.getString("api_key", ""))
                   }
                   val overlayBtn = Button(this).apply {
@@ -177,7 +177,7 @@ jobs:
                       setOnClickListener {
                           val key = apiKeyInput.text.toString().trim()
                           if (key.isEmpty()) {
-                              Toast.makeText(this@MainActivity, "Pela API Key paste karo!", Toast.LENGTH_SHORT).show()
+                              Toast.makeText(this@MainActivity, "Pela Groq API Key paste karo!", Toast.LENGTH_SHORT).show()
                               return@setOnClickListener
                           }
                           if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -306,28 +306,36 @@ jobs:
                   val scaled = Bitmap.createScaledBitmap(bitmap, 768, 768, true)
                   val out = ByteArrayOutputStream()
                   scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
-                  sendToGemini(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                  sendToGroq(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
               }
 
-              private fun sendToGemini(base64Img: String) {
+              private fun sendToGroq(base64Img: String) {
                   val prompt = "You are a fast G3Q quiz analyzer (Gujarati & English). Return ONLY the exact answer caption, no explanation: MCQ: exact winning option, True/False: TRUE or FALSE, Fill blanks: 1:word | 2:word, Match pairs: short A->B pairs, Order: SEQ: 3->1->4->2"
+                  val contentArray = JSONArray()
+                      .put(JSONObject().put("type", "text").put("text", prompt))
+                      .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Img")))
+
                   val json = JSONObject().apply {
-                      put("contents", JSONArray().put(JSONObject().apply {
-                          put("parts", JSONArray().put(JSONObject().put("text", prompt))
-                              .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Img))))
-                      }))
-                      put("generationConfig", JSONObject().put("temperature", 0.0).put("maxOutputTokens", 80))
+                      put("model", "meta-llama/llama-4-scout-17b-16e-instruct")
+                      put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArray)))
+                      put("temperature", 0.0)
+                      put("max_tokens", 100)
                   }
-                  val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey"
-                  val req = Request.Builder().url(url).post(json.toString().toRequestBody("application/json".toMediaType())).build()
+                  val url = "https://api.groq.com/openai/v1/chat/completions"
+                  val req = Request.Builder()
+                      .url(url)
+                      .addHeader("Authorization", "Bearer $apiKey")
+                      .post(json.toString().toRequestBody("application/json".toMediaType()))
+                      .build()
+
                   client.newCall(req).enqueue(object : Callback {
                       override fun onFailure(call: Call, e: IOException) { handler.post { captionText.text = "Net Error" } }
                       override fun onResponse(call: Call, response: Response) {
                           val resStr = response.body?.string() ?: ""
                           handler.post {
                               try {
-                                  val ans = JSONObject(resStr).getJSONArray("candidates").getJSONObject(0)
-                                      .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").trim()
+                                  val ans = JSONObject(resStr).getJSONArray("choices").getJSONObject(0)
+                                      .getJSONObject("message").getString("content").trim()
                                   captionText.text = ans
                               } catch (e: Exception) { captionText.text = "Err: ${response.code}" }
                           }
