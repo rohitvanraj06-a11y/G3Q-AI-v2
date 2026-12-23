@@ -21,59 +21,45 @@ jobs:
       - name: Create Gradle & Manifest Files
         run: |
           mkdir -p app/src/main
-          printf '%s\n' \
-            'pluginManagement {' \
-            '  repositories { google(); mavenCentral(); gradlePluginPortal() }' \
-            '}' \
-            'dependencyResolutionManagement {' \
-            '  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)' \
-            '  repositories { google(); mavenCentral() }' \
-            '}' \
-            'rootProject.name = "G3Q-Caption-AI"' \
-            "include ':app'" > settings.gradle
+          echo "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }" > settings.gradle
+          echo "dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }" >> settings.gradle
+          echo "rootProject.name = \"G3Q-Caption-AI\"" >> settings.gradle
+          echo "include ':app'" >> settings.gradle
+          echo "plugins { id 'com.android.application' version '8.7.2' apply false; id 'org.jetbrains.kotlin.android' version '1.9.24' apply false }" > build.gradle
+          echo "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8" > gradle.properties
+          echo "android.useAndroidX=true" >> gradle.properties
+          echo "kotlin.code.style=official" >> gradle.properties
+          echo "plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }" > app/build.gradle
+          echo "android { namespace 'com.vanraj.g3qcaption'; compileSdk 35; defaultConfig { applicationId 'com.vanraj.g3qcaption'; minSdk 26; targetSdk 35; versionCode 2; versionName '2.0' }; buildTypes { release { minifyEnabled false } }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = '17' } }" >> app/build.gradle
+          echo "dependencies { implementation 'androidx.core:core-ktx:1.13.1'; implementation 'androidx.appcompat:appcompat:1.7.0'; implementation 'com.google.android.material:material:1.12.0'; implementation 'com.squareup.okhttp3:okhttp:4.12.0' }" >> app/build.gradle
+          echo '<?xml version="1.0" encoding="utf-8"?>' > app/src/main/AndroidManifest.xml
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android">' >> app/src/main/AndroidManifest.xml
+          echo '  <uses-permission android:name="android.permission.INTERNET" />' >> app/src/main/AndroidManifest.xml
+          echo '  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />' >> app/src/main/AndroidManifest.xml
+          echo '  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />' >> app/src/main/AndroidManifest.xml
+          echo '  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />' >> app/src/main/AndroidManifest.xml
+          echo '  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' >> app/src/main/AndroidManifest.xml
+          echo '  <application android:allowBackup="true" android:label="G3Q Live AI" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">' >> app/src/main/AndroidManifest.xml
+          echo '    <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>' >> app/src/main/AndroidManifest.xml
+          echo '    <service android:name=".CaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />' >> app/src/main/AndroidManifest.xml
+          echo '  </application></manifest>' >> app/src/main/AndroidManifest.xml
 
-          printf '%s\n' \
-            'plugins {' \
-            "  id 'com.android.application' version '8.7.2' apply false" \
-            "  id 'org.jetbrains.kotlin.android' version '1.9.24' apply false" \
-            '}' > build.gradle
+      - name: Accept Android Licenses & Install SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-          printf '%s\n' \
-            'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' \
-            'android.useAndroidX=true' \
-            'kotlin.code.style=official' > gradle.properties
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-          printf '%s\n' \
-            'plugins {' \
-            "  id 'com.android.application'" \
-            "  id 'org.jetbrains.kotlin.android'" \
-            '}' \
-            'android {' \
-            "  namespace 'com.vanraj.g3qcaption'" \
-            '  compileSdk 35' \
-            '  defaultConfig {' \
-            '    applicationId "com.vanraj.g3qcaption"' \
-            '    minSdk 26' \
-            '    targetSdk 35' \
-            '    versionCode 2' \
-            '    versionName "2.0"' \
-            '  }' \
-            '  buildTypes { release { minifyEnabled false } }' \
-            '  compileOptions {' \
-            '    sourceCompatibility JavaVersion.VERSION_17' \
-            '    targetCompatibility JavaVersion.VERSION_17' \
-            '  }' \
-            "  kotlinOptions { jvmTarget = '17' }" \
-            '}' \
-            'dependencies {' \
-            "  implementation 'androidx.core:core-ktx:1.13.1'" \
-            "  implementation 'androidx.appcompat:appcompat:1.7.0'" \
-            "  implementation 'com.google.android.material:material:1.12.0'" \
-            "  implementation 'com.squareup.okhttp3:okhttp:4.12.0'" \
-            '}' > app/build.gradle
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
 
-          printf '%s\n' \
-            '<?xml version="1.0" encoding="utf-8"?>' \
-            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">' \
-            '  <uses-permission android:name="android.permission.INTERNET" />' \
-            '  <uses-permission android:name
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: G3Q-Caption-AI-APK
+          path: app/build/outputs/apk/debug/app-d
+          ebug.apk
