@@ -23,7 +23,7 @@ jobs:
           mkdir -p app/src/main
           echo "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }" > settings.gradle
           echo "dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }" >> settings.gradle
-          echo "rootProject.name = \"G3Q-Caption-AI\"" >> settings.gradle
+          echo "rootProject.name = 'G3Q-Caption-AI'" >> settings.gradle
           echo "include ':app'" >> settings.gradle
           echo "plugins { id 'com.android.application' version '8.7.2' apply false; id 'org.jetbrains.kotlin.android' version '1.9.24' apply false }" > build.gradle
           echo "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8" > gradle.properties
