@@ -140,5 +140,248 @@ jobs:
           import java.io.IOException
 
           class MainActivity : AppCompatActivity() {
-              private lateinit var projec
-          tionManager:
+              private lateinit var projectionManager: MediaProjectionManager
+              private lateinit var apiKeyInput: EditText
+              private val REQ_CAPTURE = 1001
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  val prefs = getSharedPreferences("g3q_prefs", MODE_PRIVATE)
+
+                  val layout = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(48, 80, 48, 48)
+                  }
+                  val title = TextView(this).apply {
+                      text = "G3Q Caption AI (Groq Free)"
+                      textSize = 24f
+                      setTypeface(null, Typeface.BOLD)
+                  }
+                  apiKeyInput = EditText(this).apply {
+                      hint = "Groq API Key (gsk_...) ahiya paste karo"
+                      setText(prefs.getString("api_key", ""))
+                  }
+                  val overlayBtn = Button(this).apply {
+                      text = "1. Overlay Permission Aapo"
+                      setOnClickListener {
+                          if (!Settings.canDrawOverlays(this@MainActivity)) {
+                              startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                          } else {
+                              Toast.makeText(this@MainActivity, "Overlay already ON chhe!", Toast.LENGTH_SHORT).show()
+                          }
+                      }
+                  }
+                  val startBtn = Button(this).apply {
+                      text = "2. Start Floating Caption AI"
+                      setOnClickListener {
+                          val key = apiKeyInput.text.toString().trim()
+                          if (key.isEmpty()) {
+                              Toast.makeText(this@MainActivity, "Pela Groq API Key paste karo!", Toast.LENGTH_SHORT).show()
+                              return@setOnClickListener
+                          }
+                          if (!Settings.canDrawOverlays(this@MainActivity)) {
+                              Toast.makeText(this@MainActivity, "Pela Overlay Permission aapo!", Toast.LENGTH_SHORT).show()
+                              return@setOnClickListener
+                          }
+                          prefs.edit().putString("api_key", key).apply()
+                          startActivityForResult(projectionManager.createScreenCaptureIntent(), REQ_CAPTURE)
+                      }
+                  }
+                  layout.addView(title)
+                  layout.addView(apiKeyInput)
+                  layout.addView(overlayBtn)
+                  layout.addView(startBtn)
+                  setContentView(layout)
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == REQ_CAPTURE && resultCode == RESULT_OK && data != null) {
+                      val serviceIntent = Intent(this, CaptureService::class.java).apply {
+                          putExtra("code", resultCode)
+                          putExtra("data", data)
+                          putExtra("api_key", apiKeyInput.text.toString().trim())
+                      }
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+                      else startService(serviceIntent)
+                      moveTaskToBack(true)
+                  }
+              }
+          }
+
+          class CaptureService : Service() {
+              private var mediaProjection: MediaProjection? = null
+              private var virtualDisplay: VirtualDisplay? = null
+              private var imageReader: ImageReader? = null
+              private lateinit var windowManager: WindowManager
+              private lateinit var floatingView: LinearLayout
+              private lateinit var captionText: TextView
+              private var apiKey: String = ""
+              private val client = OkHttpClient()
+              private val handler = Handler(Looper.getMainLooper())
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+                  createOverlay()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  startForegroundNotification()
+                  val code = intent?.getIntExtra("code", Activity.RESULT_CANCELED) ?: return START_NOT_STICKY
+                  val data = intent.getParcelableExtra<Intent>("data") ?: return START_NOT_STICKY
+                  apiKey = intent.getStringExtra("api_key") ?: ""
+                  val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  mediaProjection = pm.getMediaProjection(code, data)
+                  mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                      override fun onStop() { stopSelf() }
+                  }, handler)
+                  setupVirtualDisplay()
+                  return START_NOT_STICKY
+              }
+
+              private fun startForegroundNotification() {
+                  val channelId = "g3q_capture_channel"
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val channel = NotificationChannel(channelId, "G3Q Caption", NotificationManager.IMPORTANCE_LOW)
+                      (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+                  }
+                  val notification = Notification.Builder(this, channelId)
+                      .setContentTitle("G3Q Caption AI Active")
+                      .setContentText("Tap floating button to read screen")
+                      .setSmallIcon(android.R.drawable.ic_menu_camera)
+                      .build()
+                  startForeground(1, notification)
+              }
+
+              private fun setupVirtualDisplay() {
+                  val metrics = DisplayMetrics()
+                  @Suppress("DEPRECATION")
+                  windowManager.defaultDisplay.getRealMetrics(metrics)
+                  imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2)
+                  virtualDisplay = mediaProjection?.createVirtualDisplay(
+                      "G3QCapture", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader!!.surface, null, handler
+                  )
+              }
+
+              private fun createOverlay() {
+                  val params = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                      else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+                  ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 120 }
+
+                  floatingView = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#EE000000"))
+                      setPadding(24, 16, 24, 16)
+                  }
+                  captionText = TextView(this).apply {
+                      text = "TAP TO SCAN"
+                      setTextColor(Color.GREEN)
+                      textSize = 13f
+                      maxLines = 4
+                      setTypeface(null, Typeface.BOLD)
+                      setOnClickListener { captureAndAskAI() }
+                  }
+                  floatingView.addView(captionText)
+                  windowManager.addView(floatingView, params)
+              }
+
+              private fun captureAndAskAI() {
+                  captionText.text = "Scanning..."
+                  val image = imageReader?.acquireLatestImage() ?: run { captionText.text = "Retry tap"; return }
+                  val planes = image.planes
+                  val buffer = planes[0].buffer
+                  val pixelStride = planes[0].pixelStride
+                  val rowStride = planes[0].rowStride
+                  val rowPadding = rowStride - pixelStride * image.width
+                  val bitmap = Bitmap.createBitmap(image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
+                  bitmap.copyPixelsFromBuffer(buffer)
+                  image.close()
+                  val scaled = Bitmap.createScaledBitmap(bitmap, 768, 768, true)
+                  val out = ByteArrayOutputStream()
+                  scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+                  sendToGroq(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+              }
+
+              private fun sendToGroq(base64Img: String) {
+                  val prompt = "You are a fast G3Q quiz analyzer (Gujarati & English). Return ONLY the exact answer caption, no explanation: MCQ: exact winning option, True/False: TRUE or FALSE, Fill blanks: 1:word | 2:word, Match pairs: short A->B pairs, Order: SEQ: 3->1->4->2"
+                  val contentArray = JSONArray()
+                      .put(JSONObject().put("type", "text").put("text", prompt))
+                      .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Img")))
+
+                  val json = JSONObject().apply {
+                      put("model", "meta-llama/llama-4-scout-17b-16e-instruct")
+                      put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArray)))
+                      put("temperature", 0.0)
+                      put("max_tokens", 100)
+                  }
+                  val url = "https://api.groq.com/openai/v1/chat/completions"
+                  val req = Request.Builder()
+                      .url(url)
+                      .addHeader("Authorization", "Bearer $apiKey")
+                      .post(json.toString().toRequestBody("application/json".toMediaType()))
+                      .build()
+
+                  client.newCall(req).enqueue(object : Callback {
+                      override fun onFailure(call: Call, e: IOException) {
+                          handler.post { captionText.text = "Net: ${e.message}" }
+                      }
+                      override fun onResponse(call: Call, response: Response) {
+                          val resStr = response.body?.string() ?: ""
+                          handler.post {
+                              if (!response.isSuccessful) {
+                                  val msg = try {
+                                      JSONObject(resStr).getJSONObject("error").getString("message")
+                                  } catch (e: Exception) {
+                                      resStr.take(120)
+                                  }
+                                  captionText.text = "E${response.code}: $msg"
+                                  return@post
+                              }
+                              try {
+                                  val ans = JSONObject(resStr).getJSONArray("choices").getJSONObject(0)
+                                      .getJSONObject("message").getString("content").trim()
+                                  captionText.text = ans
+                              } catch (e: Exception) {
+                                  captionText.text = "ParseErr: ${resStr.take(80)}"
+                              }
+                          }
+                      }
+                  })
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  if (::floatingView.isInitialized) windowManager.removeView(floatingView)
+                  virtualDisplay?.release()
+                  mediaProjection?.stop()
+              }
+          }
+          EOF
+
+      - name: Accept Android Licenses & Install SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: G3Q-Caption-AI-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
