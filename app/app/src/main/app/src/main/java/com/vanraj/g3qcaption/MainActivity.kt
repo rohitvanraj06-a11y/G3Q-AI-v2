@@ -23,69 +23,69 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
-
     private lateinit var projectionManager: MediaProjectionManager
-    private lateinit var apiKeyInput: EditText
+    private lateinit var geminiKeyInput: EditText
+    private lateinit var tavilyKeyInput: EditText
     private val REQ_CAPTURE = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-
         val prefs = getSharedPreferences("g3q_prefs", MODE_PRIVATE)
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 80, 48, 48)
         }
-
         val title = TextView(this).apply {
-            text = "G3Q Caption AI"
-            textSize = 24f
+            text = "G3Q Caption AI (Live Web Search)"
+            textSize = 20f
             setTypeface(null, Typeface.BOLD)
         }
-
-        apiKeyInput = EditText(this).apply {
-            hint = "Gemini API Key ahiya paste karo"
-            setText(prefs.getString("api_key", ""))
+        geminiKeyInput = EditText(this).apply {
+            hint = "Gemini Key (AQ. ...) ahiya paste karo"
+            setText(prefs.getString("gemini_api_key", ""))
         }
-
+        tavilyKeyInput = EditText(this).apply {
+            hint = "Tavily Search Key (tvly-...) ahiya paste karo"
+            setText(prefs.getString("tavily_api_key", ""))
+        }
         val overlayBtn = Button(this).apply {
             text = "1. Overlay Permission Aapo"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                    startActivity(intent)
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } else {
                     Toast.makeText(this@MainActivity, "Overlay already ON chhe!", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-
         val startBtn = Button(this).apply {
-            text = "2. Start Floating Caption AI"
+            text = "2. Start Live Search AI"
             setOnClickListener {
-                val key = apiKeyInput.text.toString().trim()
-                if (key.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "Pela API Key paste karo!", Toast.LENGTH_SHORT).show()
+                val gKey = geminiKeyInput.text.toString().trim()
+                val tKey = tavilyKeyInput.text.toString().trim()
+                if (gKey.isEmpty() || tKey.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Gemini ane Tavily banne Key paste karo!", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     Toast.makeText(this@MainActivity, "Pela Overlay Permission aapo!", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                prefs.edit().putString("api_key", key).apply()
+                prefs.edit()
+                    .putString("gemini_api_key", gKey)
+                    .putString("tavily_api_key", tKey)
+                    .apply()
                 startActivityForResult(projectionManager.createScreenCaptureIntent(), REQ_CAPTURE)
             }
         }
-
         layout.addView(title)
-        layout.addView(apiKeyInput)
+        layout.addView(geminiKeyInput)
+        layout.addView(tavilyKeyInput)
         layout.addView(overlayBtn)
         layout.addView(startBtn)
         setContentView(layout)
@@ -97,28 +97,29 @@ class MainActivity : AppCompatActivity() {
             val serviceIntent = Intent(this, CaptureService::class.java).apply {
                 putExtra("code", resultCode)
                 putExtra("data", data)
-                putExtra("api_key", apiKeyInput.text.toString().trim())
+                putExtra("gemini_key", geminiKeyInput.text.toString().trim())
+                putExtra("tavily_key", tavilyKeyInput.text.toString().trim())
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
             moveTaskToBack(true)
         }
     }
 }
 
 class CaptureService : Service() {
-
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private lateinit var windowManager: WindowManager
     private lateinit var floatingView: LinearLayout
     private lateinit var captionText: TextView
-    private var apiKey: String = ""
-    private val client = OkHttpClient()
+    private var geminiKey: String = ""
+    private var tavilyKey: String = ""
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -133,16 +134,13 @@ class CaptureService : Service() {
         startForegroundNotification()
         val code = intent?.getIntExtra("code", Activity.RESULT_CANCELED) ?: return START_NOT_STICKY
         val data = intent.getParcelableExtra<Intent>("data") ?: return START_NOT_STICKY
-        apiKey = intent.getStringExtra("api_key") ?: ""
-
+        geminiKey = intent.getStringExtra("gemini_key") ?: ""
+        tavilyKey = intent.getStringExtra("tavily_key") ?: ""
         val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = pm.getMediaProjection(code, data)
         mediaProjection?.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                stopSelf()
-            }
+            override fun onStop() { stopSelf() }
         }, handler)
-
         setupVirtualDisplay()
         return START_NOT_STICKY
     }
@@ -154,8 +152,8 @@ class CaptureService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("G3Q Caption AI Active")
-            .setContentText("Tap floating button to read screen")
+            .setContentTitle("G3Q Live Search AI Active")
+            .setContentText("Tap floating button to search & solve")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
         startForeground(1, notification)
@@ -165,132 +163,190 @@ class CaptureService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        val dpi = metrics.densityDpi
-
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2)
         virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "G3QCapture", width, height, dpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader!!.surface, null, handler
+            "G3QCapture", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader!!.surface, null, handler
         )
     }
 
     private fun createOverlay() {
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 120
-        }
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 100 }
 
         floatingView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#DD000000"))
+            setBackgroundColor(Color.parseColor("#EE000000"))
             setPadding(24, 16, 24, 16)
         }
-
         captionText = TextView(this).apply {
             text = "TAP TO SCAN"
             setTextColor(Color.GREEN)
-            textSize = 14f
+            textSize = 13f
+            maxLines = 6
             setTypeface(null, Typeface.BOLD)
-            setOnClickListener { captureAndAskAI() }
+            setOnClickListener { captureAndSolve() }
         }
-
         floatingView.addView(captionText)
         windowManager.addView(floatingView, params)
     }
 
-    private fun captureAndAskAI() {
-        captionText.text = "Scanning..."
-        val image = imageReader?.acquireLatestImage() ?: run {
-            captionText.text = "Retry tap"
-            return
-        }
+    private fun captureAndSolve() {
+        floatingView.visibility = View.INVISIBLE
+        handler.postDelayed({
+            val image = imageReader?.acquireLatestImage()
+            floatingView.visibility = View.VISIBLE
+            if (image == null) {
+                captionText.text = "Retry tap"
+                return@postDelayed
+            }
+            captionText.text = "1/3 Reading screen..."
+            val planes = image.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+            val bitmap = Bitmap.createBitmap(image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
+            bitmap.copyPixelsFromBuffer(buffer)
+            image.close()
 
-        val planes = image.planes
-        val buffer = planes[0].buffer
-        val pixelStride = planes[0].pixelStride
-        val rowStride = planes[0].rowStride
-        val rowPadding = rowStride - pixelStride * image.width
+            val targetWidth = 720
+            val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
+            val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
 
-        val bitmap = Bitmap.createBitmap(
-            image.width + rowPadding / pixelStride,
-            image.height,
-            Bitmap.Config.ARGB_8888
-        )
-        bitmap.copyPixelsFromBuffer(buffer)
-        image.close()
-
-        val scaled = Bitmap.createScaledBitmap(bitmap, 768, 768, true)
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
-        val base64Img = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-
-        sendToGemini(base64Img)
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+            val base64Img = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            extractSearchQuery(base64Img)
+        }, 150)
     }
 
-    private fun sendToGemini(base64Img: String) {
-        val prompt = """
-            You are a fast G3Q quiz analyzer (Gujarati & English). Return ONLY the exact answer caption, no explanation:
-            - MCQ: exact winning option
-            - True/False: TRUE or FALSE (+ short correction if false)
-            - Fill blanks: 1:word | 2:word
-            - Match pairs: short A->B pairs
-            - Order: SEQ: 3->1->4->2
-        """.trimIndent()
+    private fun extractSearchQuery(base64Img: String) {
+        val prompt = "Read this quiz screenshot. Return ONLY a short English web search query (max 10 words) to verify the exact 2025-2026 facts, numbers, or scheme details in the question."
+        val parts = JSONArray()
+            .put(JSONObject().put("text", prompt))
+            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
+        val json = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("generationConfig", JSONObject().put("temperature", 0.0))
 
-        val json = JSONObject().apply {
-            put("contents", JSONArray().put(JSONObject().apply {
-                put("parts", JSONArray()
-                    .put(JSONObject().put("text", prompt))
-                    .put(JSONObject().put("inline_data", JSONObject()
-                        .put("mime_type", "image/jpeg")
-                        .put("data", base64Img)
-                    ))
-                )
-            }))
-            put("generationConfig", JSONObject()
-                .put("temperature", 0.0)
-                .put("maxOutputTokens", 80)
-                .put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-            )
+        callGemini(json) { text ->
+            val query = text.replace("\n", " ").trim().take(120)
+            handler.post { captionText.text = "2/3 Searching web..." }
+            searchTavily(query, base64Img)
         }
+    }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-        val body = json.toString().toRequestBody("application/json".toMediaType())
-        val req = Request.Builder().url(url).post(body).build()
+    private fun searchTavily(query: String, base64Img: String) {
+        val json = JSONObject()
+            .put("api_key", tavilyKey)
+            .put("query", query)
+            .put("search_depth", "basic")
+            .put("include_answer", true)
+            .put("max_results", 3)
+
+        val req = Request.Builder()
+            .url("https://api.tavily.com/search")
+            .addHeader("Content-Type", "application/json")
+            .post(json.toString().toRequestBody("application/json".toMediaType()))
+            .build()
 
         client.newCall(req).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "Net Error" }
+                handler.post { captionText.text = "3/3 Solving (no web)..." }
+                solveWithContext(base64Img, "No web results available.")
             }
-
             override fun onResponse(call: Call, response: Response) {
                 val resStr = response.body?.string() ?: ""
-                handler.post {
-                    try {
-                        val obj = JSONObject(resStr)
-                        val ans = obj.getJSONArray("candidates")
-                            .getJSONObject(0)
-                            .getJSONObject("content")
-                            .getJSONArray("parts")
-                            .getJSONObject(0)
-                            .getString("text")
-                            .trim()
-                        captionText.text = ans
-                    } catch (e: Exception) {
-                        captionText.text = "Err: ${response.code}"
+                val context = try {
+                    val obj = JSONObject(resStr)
+                    val sb = StringBuilder()
+                    val ans = obj.optString("answer", "")
+                    if (ans.isNotEmpty()) sb.append("Summary: $ans\n")
+                    val results = obj.optJSONArray("results")
+                    if (results != null) {
+                        for (i in 0 until results.length()) {
+                            val r = results.getJSONObject(i)
+                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(250)}\n")
+                        }
                     }
+                    sb.toString()
+                } catch (e: Exception) {
+                    "No web context."
+                }
+                handler.post { captionText.text = "3/3 Checking facts..." }
+                solveWithContext(base64Img, context)
+            }
+        })
+    }
+
+    private fun solveWithContext(base64Img: String, webContext: String) {
+        val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE 2026 web search results:\n" +
+            "$webContext\n\n" +
+            "Step 1: Read EVERY item and option word-for-word.\n" +
+            "Step 2: For Match Pairs, verify each pair logically and reuse no option.\n" +
+            "Step 3: For Order/Sequence, arrange strictly by year or logical flow.\n" +
+            "Write ONLY the final exact answer after 'ANS:' in short format:\n" +
+            "- True/False: TRUE or FALSE\n" +
+            "- MCQ: exact option text\n" +
+            "- Order: e.g. 1 -> 2 -> 3 -> 4\n" +
+            "- Match: short A -> B pairs (all 4 pairs)\n" +
+            "- Fill blanks: 1:word | 2:word"
+
+        val parts = JSONArray()
+            .put(JSONObject().put("text", prompt))
+            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
+        val json = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("generationConfig", JSONObject().put("temperature", 0.0))
+
+        callGemini(json) { rawAns ->
+            val finalAns = if (rawAns.contains("ANS:")) rawAns.substringAfter("ANS:").trim() else rawAns.trim()
+            handler.post {
+                captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
+            }
+        }
+    }
+
+    private fun callGemini(json: JSONObject, onSuccess: (String) -> Unit) {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        val req = Request.Builder()
+            .url(url)
+            .addHeader("x-goog-api-key", geminiKey)
+            .addHeader("Content-Type", "application/json")
+            .post(json.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        client.newCall(req).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                handler.post { captionText.text = "Net: ${e.message}" }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val resStr = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    val msg = try {
+                        JSONObject(resStr).getJSONObject("error").getString("message")
+                    } catch (e: Exception) {
+                        resStr.take(140)
+                    }
+                    handler.post { captionText.text = "E${response.code}: $msg" }
+                    return
+                }
+                try {
+                    val candidates = JSONObject(resStr).getJSONArray("candidates")
+                    val resParts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+                    val ans = StringBuilder()
+                    for (i in 0 until resParts.length()) {
+                        val p = resParts.getJSONObject(i)
+                        if (p.has("text")) ans.append(p.getString("text"))
+                    }
+                    onSuccess(ans.toString().trim())
+                } catch (e: Exception) {
+                    handler.post { captionText.text = "ParseErr: ${resStr.take(100)}" }
                 }
             }
         })
