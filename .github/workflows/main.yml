@@ -317,7 +317,7 @@ jobs:
                       .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Img")))
 
                   val json = JSONObject().apply {
-                      put("model", "meta-llama/llama-4-scout-17b-16e-instruct")
+                      put("model", "llama-3.2-11b-vision-preview")
                       put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArray)))
                       put("temperature", 0.0)
                       put("max_tokens", 100)
@@ -384,4 +384,3 @@ jobs:
         with:
           name: G3Q-Caption-AI-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          
