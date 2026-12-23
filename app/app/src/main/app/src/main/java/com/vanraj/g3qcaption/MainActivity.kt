@@ -13,6 +13,21 @@ import android.os.*
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
+package com.vanraj.g3qcaption
+
+import android.app.*
+import android.content.*
+import android.graphics.*
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.text.InputType
+import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.*
@@ -271,96 +286,4 @@ class CaptureService : Service() {
                     val obj = JSONObject(resStr)
                     val sb = StringBuilder()
                     val ans = obj.optString("answer", "")
-                    if (ans.isNotEmpty()) sb.append("Summary: $ans\n")
-                    val results = obj.optJSONArray("results")
-                    if (results != null) {
-                        for (i in 0 until results.length()) {
-                            val r = results.getJSONObject(i)
-                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(250)}\n")
-                        }
-                    }
-                    sb.toString()
-                } catch (e: Exception) {
-                    "No web context."
-                }
-                handler.post { captionText.text = "3/3 Checking facts..." }
-                solveWithContext(base64Img, context)
-            }
-        })
-    }
-
-    private fun solveWithContext(base64Img: String, webContext: String) {
-        val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE 2026 web search results:\n" +
-            "$webContext\n\n" +
-            "Step 1: Read EVERY item and option word-for-word.\n" +
-            "Step 2: For Match Pairs, verify each pair logically and reuse no option.\n" +
-            "Step 3: For Order/Sequence, arrange strictly by year or logical flow.\n" +
-            "Write ONLY the final exact answer after 'ANS:' in short format:\n" +
-            "- True/False: TRUE or FALSE\n" +
-            "- MCQ: exact option text\n" +
-            "- Order: e.g. 1 -> 2 -> 3 -> 4\n" +
-            "- Match: short A -> B pairs (all 4 pairs)\n" +
-            "- Fill blanks: 1:word | 2:word"
-
-        val parts = JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
-        val json = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-            .put("generationConfig", JSONObject().put("temperature", 0.0))
-
-        callGemini(json) { rawAns ->
-            val finalAns = if (rawAns.contains("ANS:")) rawAns.substringAfter("ANS:").trim() else rawAns.trim()
-            handler.post {
-                captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
-            }
-        }
-    }
-
-    private fun callGemini(json: JSONObject, onSuccess: (String) -> Unit) {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
-        val req = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", geminiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        client.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "Net: ${e.message}" }
-            }
-            override fun onResponse(call: Call, response: Response) {
-                val resStr = response.body?.string() ?: ""
-                if (!response.isSuccessful) {
-                    val msg = try {
-                        JSONObject(resStr).getJSONObject("error").getString("message")
-                    } catch (e: Exception) {
-                        resStr.take(140)
-                    }
-                    handler.post { captionText.text = "E${response.code}: $msg" }
-                    return
-                }
-                try {
-                    val candidates = JSONObject(resStr).getJSONArray("candidates")
-                    val resParts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-                    val ans = StringBuilder()
-                    for (i in 0 until resParts.length()) {
-                        val p = resParts.getJSONObject(i)
-                        if (p.has("text")) ans.append(p.getString("text"))
-                    }
-                    onSuccess(ans.toString().trim())
-                } catch (e: Exception) {
-                    handler.post { captionText.text = "ParseErr: ${resStr.take(100)}" }
-                }
-            }
-        })
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (::floatingView.isInitialized) windowManager.removeView(floatingView)
-        virtualDisplay?.release()
-        mediaProjection?.stop()
-    }
-}
+                    if (ans.isNotEmpty()) sb.append("Summary:
