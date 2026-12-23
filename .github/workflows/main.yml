@@ -18,9 +18,9 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Create Clean Android Project
+      - name: Create Gradle & Manifest Files
         run: |
-          mkdir -p app/src/main/java/com/vanraj/g3qcaption
+          mkdir -p app/src/main
 
           cat << 'EOF' > settings.gradle
           pluginManagement {
@@ -112,48 +112,22 @@ jobs:
           </manifest>
           EOF
 
-          cat << 'EOF' > app/src/main/java/com/vanraj/g3qcaption/MainActivity.kt
-          package com.vanraj.g3qcaption
+      - name: Accept Android Licenses & Install SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-          import android.app.*
-          import android.content.*
-          import android.graphics.*
-          import android.hardware.display.DisplayManager
-          import android.hardware.display.VirtualDisplay
-          import android.media.ImageReader
-          import android.media.projection.MediaProjection
-          import android.media.projection.MediaProjectionManager
-          import android.net.Uri
-          import android.os.*
-          import android.provider.Settings
-          import android.util.Base64
-          import android.util.DisplayMetrics
-          import android.view.*
-          import android.widget.*
-          import androidx.appcompat.app.AppCompatActivity
-          import okhttp3.*
-          import okhttp3.MediaType.Companion.toMediaType
-          import okhttp3.RequestBody.Companion.toRequestBody
-          import org.json.JSONArray
-          import org.json.JSONObject
-          import java.io.ByteArrayOutputStream
-          import java.io.IOException
-          import java.util.concurrent.TimeUnit
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-          class MainActivity : AppCompatActivity() {
-              private lateinit var projectionManager: MediaProjectionManager
-              private lateinit var apiKeyInput: EditText
-              private val REQ_CAPTURE = 1001
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
 
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                  val prefs = getSharedPreferences("g3q_prefs", MODE_PRIVATE)
-
-                  val layout = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(48, 80, 48, 48)
-                  }
-                  val title = TextView(this).apply {
-                      text 
-          = "G3Q Caption
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: G3Q-Caption-AI-APK
+          path: app/build/outputs/apk/debug/
+          app-debug.apk
