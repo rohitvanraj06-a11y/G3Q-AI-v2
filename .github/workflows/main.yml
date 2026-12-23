@@ -155,7 +155,7 @@ jobs:
                       setPadding(48, 80, 48, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "G3Q Caption AI (Gemini 3.5 Live)"
+                      text = "G3Q Caption AI (Gemini 3.5 Fast)"
                       textSize = 20f
                       setTypeface(null, Typeface.BOLD)
                   }
@@ -255,7 +255,7 @@ jobs:
                   }
                   val notification = Notification.Builder(this, channelId)
                       .setContentTitle("G3Q Gemini 3.5 AI Active")
-                      .setContentText("Tap floating button to search & solve")
+                      .setContentText("Tap floating button to scan")
                       .setSmallIcon(android.R.drawable.ic_menu_camera)
                       .build()
                   startForeground(1, notification)
@@ -298,7 +298,7 @@ jobs:
               }
 
               private fun captureAndAskGemini() {
-                  captionText.text = "Searching live..."
+                  captionText.text = "Reading carefully..."
                   val image = imageReader?.acquireLatestImage() ?: run { captionText.text = "Retry tap"; return }
                   val planes = image.planes
                   val buffer = planes[0].buffer
@@ -309,17 +309,17 @@ jobs:
                   bitmap.copyPixelsFromBuffer(buffer)
                   image.close()
 
-                  val targetWidth = 640
+                  val targetWidth = 720
                   val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
                   val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
 
                   val out = ByteArrayOutputStream()
-                  scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                  scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
                   sendToGemini(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
               }
 
               private fun sendToGemini(base64Img: String) {
-                  val prompt = "You are an expert Indian & Gujarat GK quiz solver (G3Q/G20 quiz in Gujarati & English). Use Google Search to verify all facts, years, statistics, and 2025-2026 government schemes in the screenshot. Return ONLY the exact final answer, no explanation:\n- True/False: TRUE or FALSE\n- MCQ: exact text of the winning option\n- Order/Sequence: e.g. 1 -> 2 -> 3 -> 4\n- Match pairs: short A->B pairs\n- Fill blanks: 1:word | 2:word"
+                  val prompt = "You are an expert Indian & Gujarat GK quiz solver (G3Q/G20 quiz in Gujarati & English). Carefully read the entire question, every number, year, and all options in the screenshot. Double-check logical consistency and factual accuracy before replying. Return ONLY the exact final answer, no explanation:\n- True/False: TRUE or FALSE\n- MCQ: exact text of the winning option\n- Order/Sequence: e.g. 1 -> 2 -> 3 -> 4\n- Match pairs: short A -> B pairs (all 4 pairs)\n- Fill blanks: 1:word | 2:word"
 
                   val inlineData = JSONObject()
                       .put("mimeType", "image/jpeg")
@@ -332,15 +332,11 @@ jobs:
                   val contents = JSONArray()
                       .put(JSONObject().put("parts", parts))
 
-                  val tools = JSONArray()
-                      .put(JSONObject().put("google_search", JSONObject()))
-
                   val genConfig = JSONObject()
                       .put("temperature", 0.0)
 
                   val json = JSONObject().apply {
                       put("contents", contents)
-                      put("tools", tools)
                       put("generationConfig", genConfig)
                   }
 
