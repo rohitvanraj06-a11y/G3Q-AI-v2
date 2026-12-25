@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Live AI (Mandatory Fact Search)"
+            text = "G3Q Live AI (Strict Position Mode)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
@@ -239,14 +239,15 @@ class CaptureService : Service() {
             "If YES, output ONLY:\n" +
             "SEARCH: <short English web search query, max 10 words, include India/Gujarat + exact name + year>\n\n" +
             "ONLY if the question is purely logical Order/Sequence, Match Pairs, or timeless static GK (with NO specific date/law/report/exact km/budget fact needed), solve it directly:\n" +
-            "  * For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
-            "  * For Order/Sequence: read EVERY Gujarati/English statement, its verb tense, and its exact number badge carefully. Arrange strictly by chronology/logic (Cause/Goal -> Announcement/Budget -> Execution/Launch -> Achievement/Result). NEVER blindly copy 1->2->3->4.\n" +
-            "  * Output format after 'ANS:':\n" +
+            "  * For Match Pairs: read the LEFT column strictly TOP-to-BOTTOM (1 to 4). Match EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
+            "  * For Order/Sequence: FIRST read the EXACT NUMBER printed inside the circle/badge on the right side of each card (e.g., [3] text, [4] text). NEVER assume top-to-bottom position is 1, 2, 3, 4. Then arrange those EXACT badge numbers strictly by chronology/logic (Cause/Goal -> Announcement/Budget -> Execution/Launch -> Achievement/Result).\n" +
+            "  * For Fill Blanks: Read the sentence strictly in reading order (LEFT-to-RIGHT, TOP-to-BOTTOM). Put the word for the FIRST blank in '1:' and the SECOND blank in '2:'. NEVER swap them.\n" +
+            "  * First write a very short verification line (mapping badge numbers or left-to-right blanks), THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
             "    - True/False: TRUE or FALSE\n" +
             "    - MCQ: exact option text\n" +
-            "    - Order: ONLY the correct number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
+            "    - Order: ONLY the correct badge number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
             "    - Match: all 4 short A -> B pairs\n" +
-            "    - Fill blanks: 1:word | 2:word"
+            "    - Fill blanks: strictly in reading order: 1:first_blank | 2:second_blank"
 
         val parts = JSONArray()
             .put(JSONObject().put("text", prompt))
@@ -323,15 +324,15 @@ class CaptureService : Service() {
             "Strict Rules:\n" +
             "1. Verify EXACT dates, Act/Law names, government report/document titles, km lengths, percentages, and budget figures from the web results above.\n" +
             "2. For True/False: check carefully for wrong dates, wrong years, or words like 'નહીં', 'માત્ર', 'સિવાય'.\n" +
-            "3. For Fill Blanks: pick the exact matching figure/word from the options or web results.\n" +
-            "4. For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
-            "5. For Order/Sequence: read EVERY Gujarati/English statement, its verb tense, and its number badge carefully. Arrange strictly by chronology/logic. NEVER copy 1->2->3->4.\n" +
-            "6. First write 1 short verification line, THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
+            "3. For Fill Blanks: read the sentence strictly LEFT-to-RIGHT, TOP-to-BOTTOM. Match blank #1 (first empty box) to '1:' and blank #2 (second empty box) to '2:'. NEVER swap their order.\n" +
+            "4. For Match Pairs: read the LEFT column strictly TOP-to-BOTTOM (1 to 4). Verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
+            "5. For Order/Sequence: FIRST read the EXACT NUMBER printed inside the circle/badge on the right side of each card (e.g., [3] text, [4] text). NEVER assume top-to-bottom position is 1, 2, 3, 4. Then arrange those EXACT badge numbers strictly by chronology/logic.\n" +
+            "6. First write 1 short verification line (listing badge numbers or left-to-right blanks), THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
             "- True/False: TRUE or FALSE\n" +
             "- MCQ: exact option text\n" +
-            "- Order: ONLY the correct number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
+            "- Order: ONLY the correct badge number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
             "- Match: all 4 short A -> B pairs\n" +
-            "- Fill blanks: 1:word | 2:word"
+            "- Fill blanks: strictly in reading order: 1:first_blank | 2:second_blank"
 
         val parts = JSONArray()
             .put(JSONObject().put("text", prompt))
