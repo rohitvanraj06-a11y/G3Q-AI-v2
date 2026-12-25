@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Live AI (Fast + Accurate)"
+            text = "G3Q Live AI (Smart Auto-Route)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val startBtn = Button(this).apply {
-            text = "2. Start Live Search AI"
+            text = "2. Start Smart AI"
             setOnClickListener {
                 val gKey = geminiKeyInput.text.toString().trim()
                 val tKey = tavilyKeyInput.text.toString().trim()
@@ -122,7 +122,7 @@ class CaptureService : Service() {
     private var tavilyKey: String = ""
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(22, TimeUnit.SECONDS)
         .build()
     private val handler = Handler(Looper.getMainLooper())
 
@@ -156,8 +156,8 @@ class CaptureService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("G3Q Live Search AI Active")
-            .setContentText("Tap floating button to search & solve")
+            .setContentTitle("G3Q Smart AI Active")
+            .setContentText("Tap floating button to scan & solve")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
         startForeground(1, notification)
@@ -208,7 +208,7 @@ class CaptureService : Service() {
                 captionText.text = "Retry tap"
                 return@postDelayed
             }
-            captionText.text = "1/3 Reading..."
+            captionText.text = "Scanning..."
             val planes = image.planes
             val buffer = planes[0].buffer
             val pixelStride = planes[0].pixelStride
@@ -218,33 +218,54 @@ class CaptureService : Service() {
             bitmap.copyPixelsFromBuffer(buffer)
             image.close()
 
-            val targetWidth = 900
+            val targetWidth = 960
             val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
             val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
 
             val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
             val base64Img = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            extractSearchQuery(base64Img)
+            smartRouteAndSolve(base64Img)
         }, 120)
     }
 
-    private fun extractSearchQuery(base64Img: String) {
-        val prompt = "Read this Gujarati/English India/Gujarat quiz screenshot. Return ONLY a short English web search query (max 10 words) with exact scheme/topic name + India/Gujarat + year if relevant. No extra text."
+    private fun smartRouteAndSolve(base64Img: String) {
+        val prompt = "You are an expert Indian/Gujarat GK quiz solver.\n" +
+            "First decide if this screenshot requires LIVE 2025-2026 web search (latest budget figures, exact 2025-26 statistics, recent rankings, or specific new scheme numbers).\n" +
+            "- If YES (needs web search), respond ONLY with:\n" +
+            "SEARCH: <short English web search query, max 10 words, include India/Gujarat + year>\n" +
+            "- If NO (general GK, history, geography, True/False, Match Pairs, or logical Order/Sequence), solve it directly right now:\n" +
+            "  * For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
+            "  * For Order/Sequence: read EVERY Gujarati/English statement and its number badge carefully. Arrange strictly by logic (Goal -> Announcement -> Budget/Action -> Result) or chronological year. Do NOT copy 1->2->3->4.\n" +
+            "  * Output format after 'ANS:':\n" +
+            "    - True/False: TRUE or FALSE\n" +
+            "    - MCQ: exact option text\n" +
+            "    - Order: ONLY the correct number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
+            "    - Match: all 4 short A -> B pairs\n" +
+            "    - Fill blanks: 1:word | 2:word"
+
         val parts = JSONArray()
             .put(JSONObject().put("text", prompt))
             .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
         val genCfg = JSONObject()
             .put("temperature", 0.0)
-            .put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            .put("thinkingConfig", JSONObject().put("thinkingBudget", 512))
         val json = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
             .put("generationConfig", genCfg)
 
-        callGemini(json) { text ->
-            val query = text.replace("\n", " ").trim().take(120)
-            handler.post { captionText.text = "2/3 Searching..." }
-            searchTavily(query, base64Img)
+        callGemini(json) { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("SEARCH:", ignoreCase = true)) {
+                val query = trimmed.substringAfter(":").replace("\n", " ").trim().take(120)
+                handler.post { captionText.text = "Searching web..." }
+                searchTavily(query, base64Img)
+            } else {
+                val finalAns = if (trimmed.contains("ANS:")) trimmed.substringAfter("ANS:").trim() else trimmed
+                handler.post {
+                    captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
+                }
+            }
         }
     }
 
@@ -265,7 +286,7 @@ class CaptureService : Service() {
 
         client.newCall(req).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "3/3 Solving..." }
+                handler.post { captionText.text = "Solving..." }
                 solveWithContext(base64Img, "No web results available.")
             }
             override fun onResponse(call: Call, response: Response) {
@@ -279,30 +300,30 @@ class CaptureService : Service() {
                     if (results != null) {
                         for (i in 0 until results.length()) {
                             val r = results.getJSONObject(i)
-                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(220)}\n")
+                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(250)}\n")
                         }
                     }
                     sb.toString()
                 } catch (e: Exception) {
                     "No web context."
                 }
-                handler.post { captionText.text = "3/3 Solving..." }
+                handler.post { captionText.text = "Checking facts..." }
                 solveWithContext(base64Img, context)
             }
         })
     }
 
     private fun solveWithContext(base64Img: String, webContext: String) {
-        val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE web search results:\n" +
+        val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE 2025-2026 web search results:\n" +
             "$webContext\n\n" +
             "Rules:\n" +
             "1. Read EVERY Gujarati/English statement and its number badge carefully.\n" +
-            "2. For Order/Sequence, arrange logically (Goal -> Announcement -> Budget/Action -> Result) or by year. NEVER blindly copy 1->2->3->4.\n" +
-            "3. For Match Pairs, verify each pair logically and reuse no option.\n" +
-            "4. First write 1 very short line of logic/fact, THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
+            "2. For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
+            "3. For Order/Sequence: arrange strictly by logic (Goal -> Announcement -> Budget/Action -> Result) or chronological year. Do NOT copy 1->2->3->4.\n" +
+            "4. Output ONLY the final exact answer after 'ANS:' in short format:\n" +
             "- True/False: TRUE or FALSE\n" +
             "- MCQ: exact option text\n" +
-            "- Order: ONLY the correct sequence of numbers, like 3 -> 1 -> 2 -> 4\n" +
+            "- Order: ONLY the correct number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
             "- Match: all 4 short A -> B pairs\n" +
             "- Fill blanks: 1:word | 2:word"
 
