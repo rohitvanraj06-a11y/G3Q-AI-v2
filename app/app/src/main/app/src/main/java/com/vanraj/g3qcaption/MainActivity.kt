@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Live AI (Smart Auto-Route)"
+            text = "G3Q Live AI (Mandatory Fact Search)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
@@ -122,7 +122,7 @@ class CaptureService : Service() {
     private var tavilyKey: String = ""
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(22, TimeUnit.SECONDS)
+        .readTimeout(24, TimeUnit.SECONDS)
         .build()
     private val handler = Handler(Looper.getMainLooper())
 
@@ -218,12 +218,12 @@ class CaptureService : Service() {
             bitmap.copyPixelsFromBuffer(buffer)
             image.close()
 
-            val targetWidth = 960
+            val targetWidth = 1000
             val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
             val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
 
             val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
             val base64Img = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             smartRouteAndSolve(base64Img)
         }, 120)
@@ -231,12 +231,16 @@ class CaptureService : Service() {
 
     private fun smartRouteAndSolve(base64Img: String) {
         val prompt = "You are an expert Indian/Gujarat GK quiz solver.\n" +
-            "First decide if this screenshot requires LIVE 2025-2026 web search (latest budget figures, exact 2025-26 statistics, recent rankings, or specific new scheme numbers).\n" +
-            "- If YES (needs web search), respond ONLY with:\n" +
-            "SEARCH: <short English web search query, max 10 words, include India/Gujarat + year>\n" +
-            "- If NO (general GK, history, geography, True/False, Match Pairs, or logical Order/Sequence), solve it directly right now:\n" +
+            "MANDATORY SEARCH RULE: You MUST respond with 'SEARCH: <short English query>' if the question contains ANY of these:\n" +
+            "- Exact date or year (e.g., 2024, 2025, 2026, May 1)\n" +
+            "- Any Act/Law/Bill name, Government report/document/guide name\n" +
+            "- Any number, budget (crore/lakh), km length, percentage (%), or ranking\n" +
+            "- Fill-in-the-blank asking for a specific fact/number/length/year\n" +
+            "If YES, output ONLY:\n" +
+            "SEARCH: <short English web search query, max 10 words, include India/Gujarat + exact name + year>\n\n" +
+            "ONLY if the question is purely logical Order/Sequence, Match Pairs, or timeless static GK (with NO specific date/law/report/exact km/budget fact needed), solve it directly:\n" +
             "  * For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
-            "  * For Order/Sequence: read EVERY Gujarati/English statement and its number badge carefully. Arrange strictly by logic (Goal -> Announcement -> Budget/Action -> Result) or chronological year. Do NOT copy 1->2->3->4.\n" +
+            "  * For Order/Sequence: read EVERY Gujarati/English statement, its verb tense, and its exact number badge carefully. Arrange strictly by chronology/logic (Cause/Goal -> Announcement/Budget -> Execution/Launch -> Achievement/Result). NEVER blindly copy 1->2->3->4.\n" +
             "  * Output format after 'ANS:':\n" +
             "    - True/False: TRUE or FALSE\n" +
             "    - MCQ: exact option text\n" +
@@ -276,7 +280,7 @@ class CaptureService : Service() {
             .put("query", query)
             .put("search_depth", "basic")
             .put("include_answer", true)
-            .put("max_results", 3)
+            .put("max_results", 4)
 
         val req = Request.Builder()
             .url("https://api.tavily.com/search")
@@ -300,7 +304,7 @@ class CaptureService : Service() {
                     if (results != null) {
                         for (i in 0 until results.length()) {
                             val r = results.getJSONObject(i)
-                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(250)}\n")
+                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(260)}\n")
                         }
                     }
                     sb.toString()
@@ -316,11 +320,13 @@ class CaptureService : Service() {
     private fun solveWithContext(base64Img: String, webContext: String) {
         val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE 2025-2026 web search results:\n" +
             "$webContext\n\n" +
-            "Rules:\n" +
-            "1. Read EVERY Gujarati/English statement and its number badge carefully.\n" +
-            "2. For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
-            "3. For Order/Sequence: arrange strictly by logic (Goal -> Announcement -> Budget/Action -> Result) or chronological year. Do NOT copy 1->2->3->4.\n" +
-            "4. Output ONLY the final exact answer after 'ANS:' in short format:\n" +
+            "Strict Rules:\n" +
+            "1. Verify EXACT dates, Act/Law names, government report/document titles, km lengths, percentages, and budget figures from the web results above.\n" +
+            "2. For True/False: check carefully for wrong dates, wrong years, or words like 'નહીં', 'માત્ર', 'સિવાય'.\n" +
+            "3. For Fill Blanks: pick the exact matching figure/word from the options or web results.\n" +
+            "4. For Match Pairs: verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
+            "5. For Order/Sequence: read EVERY Gujarati/English statement, its verb tense, and its number badge carefully. Arrange strictly by chronology/logic. NEVER copy 1->2->3->4.\n" +
+            "6. First write 1 short verification line, THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
             "- True/False: TRUE or FALSE\n" +
             "- MCQ: exact option text\n" +
             "- Order: ONLY the correct number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
