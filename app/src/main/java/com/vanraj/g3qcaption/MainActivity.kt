@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Caption AI (Live Web Search)"
+            text = "G3Q Live AI (Gemini 2.5 Pro + MAP)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val startBtn = Button(this).apply {
-            text = "2. Start Live Search AI"
+            text = "2. Start Smart AI"
             setOnClickListener {
                 val gKey = geminiKeyInput.text.toString().trim()
                 val tKey = tavilyKeyInput.text.toString().trim()
@@ -121,8 +121,8 @@ class CaptureService : Service() {
     private var geminiKey: String = ""
     private var tavilyKey: String = ""
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .build()
     private val handler = Handler(Looper.getMainLooper())
 
@@ -156,8 +156,8 @@ class CaptureService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("G3Q Live Search AI Active")
-            .setContentText("Tap floating button to search & solve")
+            .setContentTitle("G3Q Pro AI Active")
+            .setContentText("Tap floating button to scan & solve")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
         startForeground(1, notification)
@@ -208,7 +208,7 @@ class CaptureService : Service() {
                 captionText.text = "Retry tap"
                 return@postDelayed
             }
-            captionText.text = "1/3 Reading screen..."
+            captionText.text = "Scanning..."
             val planes = image.planes
             val buffer = planes[0].buffer
             val pixelStride = planes[0].pixelStride
@@ -218,149 +218,24 @@ class CaptureService : Service() {
             bitmap.copyPixelsFromBuffer(buffer)
             image.close()
 
-            val targetWidth = 720
+            val targetWidth = 1000
             val targetHeight = (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt()
             val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
 
             val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 75, out)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
             val base64Img = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            extractSearchQuery(base64Img)
-        }, 150)
+            smartRouteAndSolve(base64Img)
+        }, 120)
     }
 
-    private fun extractSearchQuery(base64Img: String) {
-        val prompt = "Read this quiz screenshot. Return ONLY a short English web search query (max 10 words) to verify the exact 2025-2026 facts, numbers, or scheme details in the question."
-        val parts = JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
-        val json = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-            .put("generationConfig", JSONObject().put("temperature", 0.0))
-
-        callGemini(json) { text ->
-            val query = text.replace("\n", " ").trim().take(120)
-            handler.post { captionText.text = "2/3 Searching web..." }
-            searchTavily(query, base64Img)
-        }
-    }
-
-    private fun searchTavily(query: String, base64Img: String) {
-        val cleanTavilyKey = tavilyKey.replaceFirst(Regex("^Tvly-"), "tvly-").trim()
-        val json = JSONObject()
-            .put("api_key", cleanTavilyKey)
-            .put("query", query)
-            .put("search_depth", "basic")
-            .put("include_answer", true)
-            .put("max_results", 3)
-
-        val req = Request.Builder()
-            .url("https://api.tavily.com/search")
-            .addHeader("Content-Type", "application/json")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        client.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "3/3 Solving (no web)..." }
-                solveWithContext(base64Img, "No web results available.")
-            }
-            override fun onResponse(call: Call, response: Response) {
-                val resStr = response.body?.string() ?: ""
-                val context = try {
-                    val obj = JSONObject(resStr)
-                    val sb = StringBuilder()
-                    val ans = obj.optString("answer", "")
-                    if (ans.isNotEmpty()) sb.append("Summary: $ans\n")
-                    val results = obj.optJSONArray("results")
-                    if (results != null) {
-                        for (i in 0 until results.length()) {
-                            val r = results.getJSONObject(i)
-                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(250)}\n")
-                        }
-                    }
-                    sb.toString()
-                } catch (e: Exception) {
-                    "No web context."
-                }
-                handler.post { captionText.text = "3/3 Checking facts..." }
-                solveWithContext(base64Img, context)
-            }
-        })
-    }
-
-    private fun solveWithContext(base64Img: String, webContext: String) {
-        val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE 2026 web search results:\n" +
-            "$webContext\n\n" +
-            "Step 1: Read EVERY item and option word-for-word.\n" +
-            "Step 2: For Match Pairs, verify each pair logically and reuse no option.\n" +
-            "Step 3: For Order/Sequence, arrange strictly by year or logical flow.\n" +
-            "Write ONLY the final exact answer after 'ANS:' in short format:\n" +
-            "- True/False: TRUE or FALSE\n" +
-            "- MCQ: exact option text\n" +
-            "- Order: e.g. 1 -> 2 -> 3 -> 4\n" +
-            "- Match: short A -> B pairs (all 4 pairs)\n" +
-            "- Fill blanks: 1:word | 2:word"
-
-        val parts = JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
-        val json = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-            .put("generationConfig", JSONObject().put("temperature", 0.0))
-
-        callGemini(json) { rawAns ->
-            val finalAns = if (rawAns.contains("ANS:")) rawAns.substringAfter("ANS:").trim() else rawAns.trim()
-            handler.post {
-                captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
-            }
-        }
-    }
-
-    private fun callGemini(json: JSONObject, onSuccess: (String) -> Unit) {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
-        val req = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", geminiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        client.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "Net: ${e.message}" }
-            }
-            override fun onResponse(call: Call, response: Response) {
-                val resStr = response.body?.string() ?: ""
-                if (!response.isSuccessful) {
-                    val msg = try {
-                        JSONObject(resStr).getJSONObject("error").getString("message")
-                    } catch (e: Exception) {
-                        resStr.take(140)
-                    }
-                    handler.post { captionText.text = "E${response.code}: $msg" }
-                    return
-                }
-                try {
-                    val candidates = JSONObject(resStr).getJSONArray("candidates")
-                    val resParts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-                    val ans = StringBuilder()
-                    for (i in 0 until resParts.length()) {
-                        val p = resParts.getJSONObject(i)
-                        if (p.has("text")) ans.append(p.getString("text"))
-                    }
-                    onSuccess(ans.toString().trim())
-                } catch (e: Exception) {
-                    handler.post { captionText.text = "ParseErr: ${resStr.take(100)}" }
-                }
-            }
-        })
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (::floatingView.isInitialized) windowManager.removeView(floatingView)
-        virtualDisplay?.release()
-        mediaProjection?.stop()
-    }
-}
+    private fun smartRouteAndSolve(base64Img: String) {
+        val prompt = "You are an expert Indian/Gujarat GK quiz solver.\n" +
+            "MANDATORY SEARCH RULE: You MUST respond with 'SEARCH: <short English query>' if the question contains ANY of these:\n" +
+            "- Exact date or year (e.g., 2024, 2025, 2026, May 1)\n" +
+            "- Any Act/Law/Bill name, Government report/document/guide name\n" +
+            "- Any number, budget (crore/lakh), km length, percentage (%), or ranking\n" +
+            "- Fill-in-the-blank asking for a specific fact/number/length/year\n" +
+            "If YES, output ONLY:\n" +
+            "SEARCH: <short English web search query, max 10 words, include India/Gujarat + exact name + year>\n\n" +
+            "ONLY if the question is purely logical Order/Sequence, Match Pairs
