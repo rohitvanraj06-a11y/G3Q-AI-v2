@@ -1,3 +1,4 @@
+
 package com.vanraj.g3qcaption
 
 import android.app.*
@@ -42,7 +43,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Live AI (Gemini 2.5 Pro)"
+            text = "G3Q Live AI (Gemini 2.5 Pro + MAP)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
@@ -238,164 +239,4 @@ class CaptureService : Service() {
             "- Fill-in-the-blank asking for a specific fact/number/length/year\n" +
             "If YES, output ONLY:\n" +
             "SEARCH: <short English web search query, max 10 words, include India/Gujarat + exact name + year>\n\n" +
-            "ONLY if the question is purely logical Order/Sequence, Match Pairs, or timeless static GK (with NO specific date/law/report/exact km/budget fact needed), solve it directly:\n" +
-            "  * For Match Pairs: read the LEFT column strictly TOP-to-BOTTOM (1 to 4). Match EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
-            "  * For Order/Sequence: FIRST read the EXACT NUMBER printed inside the circle/badge on the right side of each card (e.g., [3] text, [4] text). NEVER assume top-to-bottom position is 1, 2, 3, 4. Then arrange those EXACT badge numbers strictly by chronology/logic (Cause/Goal -> Announcement/Budget -> Execution/Launch -> Achievement/Result).\n" +
-            "  * For Fill Blanks: Read the sentence strictly in reading order (LEFT-to-RIGHT, TOP-to-BOTTOM). Put the word for the FIRST blank in '1:' and the SECOND blank in '2:'. NEVER swap them.\n" +
-            "  * First write a very short verification line (mapping badge numbers or left-to-right blanks), THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
-            "    - True/False: TRUE or FALSE\n" +
-            "    - MCQ: exact option text\n" +
-            "    - Order: ONLY the correct badge number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
-            "    - Match: all 4 short A -> B pairs\n" +
-            "    - Fill blanks: strictly in reading order: 1:first_blank | 2:second_blank"
-
-        val parts = JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
-        val genCfg = JSONObject()
-            .put("temperature", 0.0)
-            .put("thinkingConfig", JSONObject().put("thinkingBudget", 1024))
-        val json = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-            .put("generationConfig", genCfg)
-
-        callGemini(json) { raw ->
-            val trimmed = raw.trim()
-            if (trimmed.startsWith("SEARCH:", ignoreCase = true)) {
-                val query = trimmed.substringAfter(":").replace("\n", " ").trim().take(120)
-                handler.post { captionText.text = "Searching web..." }
-                searchTavily(query, base64Img)
-            } else {
-                val finalAns = if (trimmed.contains("ANS:")) trimmed.substringAfter("ANS:").trim() else trimmed
-                handler.post {
-                    captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
-                }
-            }
-        }
-    }
-
-    private fun searchTavily(query: String, base64Img: String) {
-        val cleanTavilyKey = tavilyKey.replaceFirst(Regex("^Tvly-"), "tvly-").trim()
-        val json = JSONObject()
-            .put("api_key", cleanTavilyKey)
-            .put("query", query)
-            .put("search_depth", "basic")
-            .put("include_answer", true)
-            .put("max_results", 4)
-
-        val req = Request.Builder()
-            .url("https://api.tavily.com/search")
-            .addHeader("Content-Type", "application/json")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        client.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "Solving..." }
-                solveWithContext(base64Img, "No web results available.")
-            }
-            override fun onResponse(call: Call, response: Response) {
-                val resStr = response.body?.string() ?: ""
-                val context = try {
-                    val obj = JSONObject(resStr)
-                    val sb = StringBuilder()
-                    val ans = obj.optString("answer", "")
-                    if (ans.isNotEmpty()) sb.append("Summary: $ans\n")
-                    val results = obj.optJSONArray("results")
-                    if (results != null) {
-                        for (i in 0 until results.length()) {
-                            val r = results.getJSONObject(i)
-                            sb.append("- ${r.optString("title")}: ${r.optString("content").take(260)}\n")
-                        }
-                    }
-                    sb.toString()
-                } catch (e: Exception) {
-                    "No web context."
-                }
-                handler.post { captionText.text = "Checking facts..." }
-                solveWithContext(base64Img, context)
-            }
-        })
-    }
-
-    private fun solveWithContext(base64Img: String, webContext: String) {
-        val prompt = "Solve this Indian/Gujarat GK quiz screenshot accurately using these LIVE 2025-2026 web search results:\n" +
-            "$webContext\n\n" +
-            "Strict Rules:\n" +
-            "1. Verify EXACT dates, Act/Law names, government report/document titles, km lengths, percentages, and budget figures from the web results above.\n" +
-            "2. For True/False: check carefully for wrong dates, wrong years, or words like 'નહીં', 'માત્ર', 'સિવાય'.\n" +
-            "3. For Fill Blanks: read the sentence strictly LEFT-to-RIGHT, TOP-to-BOTTOM. Match blank #1 (first empty box) to '1:' and blank #2 (second empty box) to '2:'. NEVER swap their order.\n" +
-            "4. For Match Pairs: read the LEFT column strictly TOP-to-BOTTOM (1 to 4). Verify EACH left item against ALL right items and assign 1-to-1 unique pairs (never reuse an option).\n" +
-            "5. For Order/Sequence: FIRST read the EXACT NUMBER printed inside the circle/badge on the right side of each card (e.g., [3] text, [4] text). NEVER assume top-to-bottom position is 1, 2, 3, 4. Then arrange those EXACT badge numbers strictly by chronology/logic.\n" +
-            "6. First write 1 short verification line (listing badge numbers or left-to-right blanks), THEN on a new line write 'ANS:' followed ONLY by the short final answer:\n" +
-            "- True/False: TRUE or FALSE\n" +
-            "- MCQ: exact option text\n" +
-            "- Order: ONLY the correct badge number sequence, e.g. 3 -> 1 -> 2 -> 4\n" +
-            "- Match: all 4 short A -> B pairs\n" +
-            "- Fill blanks: strictly in reading order: 1:first_blank | 2:second_blank"
-
-        val parts = JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Img)))
-        val genCfg = JSONObject()
-            .put("temperature", 0.0)
-            .put("thinkingConfig", JSONObject().put("thinkingBudget", 1024))
-        val json = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-            .put("generationConfig", genCfg)
-
-        callGemini(json) { rawAns ->
-            val finalAns = if (rawAns.contains("ANS:")) rawAns.substringAfter("ANS:").trim() else rawAns.trim()
-            handler.post {
-                captionText.text = if (finalAns.isNotEmpty()) finalAns else "Empty response"
-            }
-        }
-    }
-
-    private fun callGemini(json: JSONObject, onSuccess: (String) -> Unit) {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent"
-        val req = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", geminiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(json.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        client.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                handler.post { captionText.text = "Net: ${e.message}" }
-            }
-            override fun onResponse(call: Call, response: Response) {
-                val resStr = response.body?.string() ?: ""
-                if (!response.isSuccessful) {
-                    val msg = try {
-                        JSONObject(resStr).getJSONObject("error").getString("message")
-                    } catch (e: Exception) {
-                        resStr.take(140)
-                    }
-                    handler.post { captionText.text = "E${response.code}: $msg" }
-                    return
-                }
-                try {
-                    val candidates = JSONObject(resStr).getJSONArray("candidates")
-                    val resParts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-                    val ans = StringBuilder()
-                    for (i in 0 until resParts.length()) {
-                        val p = resParts.getJSONObject(i)
-                        if (p.has("text")) ans.append(p.getString("text"))
-                    }
-                    onSuccess(ans.toString().trim())
-                } catch (e: Exception) {
-                    handler.post { captionText.text = "ParseErr: ${resStr.take(100)}" }
-                }
-            }
-        })
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (::floatingView.isInitialized) windowManager.removeView(floatingView)
-        virtualDisplay?.release()
-        mediaProjection?.stop()
-    }
-}
+            "ONLY if the question is purely logical Order/Sequence, Match Pairs
