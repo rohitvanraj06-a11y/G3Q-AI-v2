@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Live AI (Strict Position Mode)"
+            text = "G3Q Live AI (Gemini 2.5 Pro)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
@@ -122,7 +122,7 @@ class CaptureService : Service() {
     private var tavilyKey: String = ""
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(24, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .build()
     private val handler = Handler(Looper.getMainLooper())
 
@@ -156,7 +156,7 @@ class CaptureService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("G3Q Smart AI Active")
+            .setContentTitle("G3Q Pro AI Active")
             .setContentText("Tap floating button to scan & solve")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
@@ -353,7 +353,7 @@ class CaptureService : Service() {
     }
 
     private fun callGemini(json: JSONObject, onSuccess: (String) -> Unit) {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent"
         val req = Request.Builder()
             .url(url)
             .addHeader("x-goog-api-key", geminiKey)
