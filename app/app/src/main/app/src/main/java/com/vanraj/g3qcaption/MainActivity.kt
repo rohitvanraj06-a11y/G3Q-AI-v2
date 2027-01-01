@@ -218,7 +218,6 @@ class CaptureService : Service(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER
         }
 
-        // મોટો અને સ્પષ્ટ અક્ષર (A / B / C / D અથવા 1-C, 2-A)
         captionText = TextView(this).apply {
             text = "TAP TO SCAN"
             setTextColor(Color.parseColor("#00FF66"))
@@ -277,47 +276,27 @@ class CaptureService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun smartRouteAndSolve(base64Img: String) {
-        val strictPrompt = """
-You are a precision Indian/Gujarat GK (G3Q) quiz solver. Read the image strictly TOP-TO-BOTTOM and LEFT-TO-RIGHT.
-
-MANDATORY SEARCH RULE: Respond ONLY with 'SEARCH: <short English query>' if the question contains ANY of these:
-- Exact date or year (e.g., 2024, 2025, 2026, May 1)
-- Any Act/Law/Bill name, Government report/document/guide name
-- Any number, budget (crore/lakh), km length, percentage (%), or ranking
-- Fill-in-the-blank asking for a specific fact/number/length/year
-
-OTHERWISE, answer directly using these STRICT ACCURACY & OUTPUT RULES (NO explanation):
-1. MCQ (એક જ જવાબ): Output ONLY the single option letter or number. Example: B
-2. TRUE / FALSE (ખરું / ખોટું): Output ONLY: સાચું OR ખોટું
-3. MATCH THE FOLLOWING (જોડકાં):
-   - Keep Left side strictly in order: 1, 2, 3, 4.
-   - Double-check every pair before writing. Do NOT swap positions.
-   - Output ONLY: 1-C, 2-A, 3-D, 4-B
-4. FILL IN THE BLANKS (ખાલી જગ્યા):
-   - Read sentence strictly left-to-right. Assign Blank 1, Blank 2, Blank 3 in exact order.
-   - Verify each word fits grammatically & factually in THAT exact blank.
-   - Output ONLY: 1: word1 | 2: word2 | 3: word3
-5. SEQUENCE / ORDERING (ક્રમમાં ગોઠવો):
-   - Output strictly the sequence numbers. Example: 3, 1, 4, 2
-""".trimIndent()
+        val strictPrompt = "You are a precision Indian/Gujarat GK (G3Q) quiz solver. Read the image strictly TOP-TO-BOTTOM and LEFT-TO-RIGHT.\n" +
+            "MANDATORY SEARCH RULE: Respond ONLY with 'SEARCH: <short English query>' if the question contains ANY exact date/year (2024, 2025, 2026), Act/Law/Bill, Government report, budget, km length, percentage, or ranking.\n" +
+            "OTHERWISE, answer directly using STRICT RULES (NO explanation):\n" +
+            "1. MCQ: Output ONLY the option letter or number (e.g. B)\n" +
+            "2. TRUE/FALSE: Output ONLY સાચું OR ખોટું\n" +
+            "3. MATCH (જોડકાં): Keep Left side strictly in 1, 2, 3, 4 order. Do NOT swap. Output ONLY: 1-C, 2-A, 3-D, 4-B\n" +
+            "4. BLANKS (ખાલી જગ્યા): Strictly left-to-right order. Output ONLY: 1: word1 | 2: word2 | 3: word3\n" +
+            "5. SEQUENCE: Output ONLY numbers in order (e.g. 3, 1, 4, 2)"
 
         callGeminiVision(base64Img, strictPrompt) { answer ->
             if (answer.startsWith("SEARCH:", ignoreCase = true)) {
                 val query = answer.substringAfter(":").trim()
                 showAndSpeak("Web...", speak = false)
                 searchTavily(query) { webContext ->
-                    val finalPrompt = """
-Web search facts:
-$webContext
-
-Using the facts above and reading the image strictly TOP-TO-BOTTOM and LEFT-TO-RIGHT, solve the quiz question.
-Follow STRICT OUTPUT RULES (NO explanation, NO extra words):
-- MCQ: ONLY option letter/number (e.g. B)
-- TRUE/FALSE: ONLY સાચું or ખોટું
-- MATCH (જોડકાં): Strictly Left 1,2,3,4 order without swapping -> 1-C, 2-A, 3-D, 4-B
-- BLANKS (ખાલી જગ્યા): Strictly left-to-right order -> 1: word1 | 2: word2 | 3: word3
-- SEQUENCE: ONLY numbers in order (e.g. 3, 1, 4, 2)
-""".trimIndent()
+                    val finalPrompt = "Web search facts:\n$webContext\n\n" +
+                        "Read image TOP-TO-BOTTOM and LEFT-TO-RIGHT. Answer strictly with NO explanation:\n" +
+                        "- MCQ: ONLY option letter/number (e.g. B)\n" +
+                        "- TRUE/FALSE: ONLY સાચું or ખોટું\n" +
+                        "- MATCH: Left 1,2,3,4 order without swapping -> 1-C, 2-A, 3-D, 4-B\n" +
+                        "- BLANKS: left-to-right -> 1: word1 | 2: word2 | 3: word3\n" +
+                        "- SEQUENCE: ONLY numbers (e.g. 3, 1, 4, 2)"
                     callGeminiVision(base64Img, finalPrompt) { finalAns ->
                         showAndSpeak(finalAns, speak = true)
                     }
@@ -345,7 +324,6 @@ Follow STRICT OUTPUT RULES (NO explanation, NO extra words):
                     })
                 })
             })
-            // temperature = 0.0 જેથી જવાબોની અદલાબદલી ન થાય
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.0)
                 put("topP", 0.1)
