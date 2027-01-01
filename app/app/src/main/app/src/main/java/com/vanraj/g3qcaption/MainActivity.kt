@@ -1,9 +1,9 @@
-
 package com.vanraj.g3qcaption
 
 import android.app.*
 import android.content.*
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -12,6 +12,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.util.Base64
 import android.util.DisplayMetrics
@@ -25,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
@@ -43,13 +45,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 80, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "G3Q Live AI (Gemini 2.5 Pro + MAP)"
+            text = "G3Q Live AI (Gemini + Tavily + TTS)"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, 24)
         }
         geminiKeyInput = EditText(this).apply {
-            hint = "1. Gemini Key (AQ. ...) ahiya paste karo"
+            hint = "1. Gemini Key ahiya paste karo"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(prefs.getString("gemini_api_key", ""))
         }
@@ -112,13 +114,16 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-class CaptureService : Service() {
+class CaptureService : Service(), TextToSpeech.OnInitListener {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private lateinit var windowManager: WindowManager
     private lateinit var floatingView: LinearLayout
     private lateinit var captionText: TextView
+    private var tts: TextToSpeech? = null
+    private var isTtsReady = false
+
     private var geminiKey: String = ""
     private var tavilyKey: String = ""
     private val client = OkHttpClient.Builder()
@@ -126,13 +131,27 @@ class CaptureService : Service() {
         .readTimeout(35, TimeUnit.SECONDS)
         .build()
     private val handler = Handler(Looper.getMainLooper())
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        tts = TextToSpeech(this, this)
         createOverlay()
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val guLocale = Locale("gu", "IN")
+            val result = tts?.setLanguage(guLocale)
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale("en", "IN"))
+            }
+            tts?.setSpeechRate(1.25f)
+            isTtsReady = true
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -158,7 +177,7 @@ class CaptureService : Service() {
         }
         val notification = Notification.Builder(this, channelId)
             .setContentTitle("G3Q Pro AI Active")
-            .setContentText("Tap floating button to scan & solve")
+            .setContentText("Tap floating box to scan & speak answer")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
         startForeground(1, notification)
@@ -181,23 +200,50 @@ class CaptureService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 100 }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 80
+        }
+
+        val bg = GradientDrawable().apply {
+            setColor(Color.parseColor("#E6111827"))
+            cornerRadius = 28f
+            setStroke(3, Color.parseColor("#00FF66"))
+        }
 
         floatingView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#EE000000"))
-            setPadding(24, 16, 24, 16)
+            background = bg
+            setPadding(36, 18, 36, 18)
+            gravity = Gravity.CENTER
         }
+
+        // મોટો અને સ્પષ્ટ અક્ષર (A / B / C / D અથવા 1-C, 2-A)
         captionText = TextView(this).apply {
             text = "TAP TO SCAN"
-            setTextColor(Color.GREEN)
-            textSize = 13f
-            maxLines = 6
+            setTextColor(Color.parseColor("#00FF66"))
+            textSize = 26f
+            maxLines = 4
+            gravity = Gravity.CENTER
             setTypeface(null, Typeface.BOLD)
             setOnClickListener { captureAndSolve() }
         }
         floatingView.addView(captionText)
         windowManager.addView(floatingView, params)
+    }
+
+    private fun showAndSpeak(text: String, speak: Boolean = true) {
+        val clean = text.trim()
+        handler.post {
+            captionText.text = clean
+            if (speak && isTtsReady && clean.isNotEmpty()) {
+                val speechText = clean
+                    .replace("-", " ")
+                    .replace("|", ", ")
+                    .replace(",", ", ")
+                tts?.speak(speechText, TextToSpeech.QUEUE_FLUSH, null, "g3q_ans")
+            }
+        }
     }
 
     private fun captureAndSolve() {
@@ -206,10 +252,10 @@ class CaptureService : Service() {
             val image = imageReader?.acquireLatestImage()
             floatingView.visibility = View.VISIBLE
             if (image == null) {
-                captionText.text = "Retry tap"
+                showAndSpeak("Retry", speak = false)
                 return@postDelayed
             }
-            captionText.text = "Scanning..."
+            showAndSpeak("...", speak = false)
             val planes = image.planes
             val buffer = planes[0].buffer
             val pixelStride = planes[0].pixelStride
@@ -231,12 +277,166 @@ class CaptureService : Service() {
     }
 
     private fun smartRouteAndSolve(base64Img: String) {
-        val prompt = "You are an expert Indian/Gujarat GK quiz solver.\n" +
-            "MANDATORY SEARCH RULE: You MUST respond with 'SEARCH: <short English query>' if the question contains ANY of these:\n" +
-            "- Exact date or year (e.g., 2024, 2025, 2026, May 1)\n" +
-            "- Any Act/Law/Bill name, Government report/document/guide name\n" +
-            "- Any number, budget (crore/lakh), km length, percentage (%), or ranking\n" +
-            "- Fill-in-the-blank asking for a specific fact/number/length/year\n" +
-            "If YES, output ONLY:\n" +
-            "SEARCH: <short English web search query, max 10 words, include India/Gujarat + exact name + year>\n\n" +
-            "ONLY if the question is purely logical Order/Sequence, Match Pairs
+        val strictPrompt = """
+You are a precision Indian/Gujarat GK (G3Q) quiz solver. Read the image strictly TOP-TO-BOTTOM and LEFT-TO-RIGHT.
+
+MANDATORY SEARCH RULE: Respond ONLY with 'SEARCH: <short English query>' if the question contains ANY of these:
+- Exact date or year (e.g., 2024, 2025, 2026, May 1)
+- Any Act/Law/Bill name, Government report/document/guide name
+- Any number, budget (crore/lakh), km length, percentage (%), or ranking
+- Fill-in-the-blank asking for a specific fact/number/length/year
+
+OTHERWISE, answer directly using these STRICT ACCURACY & OUTPUT RULES (NO explanation):
+1. MCQ (એક જ જવાબ): Output ONLY the single option letter or number. Example: B
+2. TRUE / FALSE (ખરું / ખોટું): Output ONLY: સાચું OR ખોટું
+3. MATCH THE FOLLOWING (જોડકાં):
+   - Keep Left side strictly in order: 1, 2, 3, 4.
+   - Double-check every pair before writing. Do NOT swap positions.
+   - Output ONLY: 1-C, 2-A, 3-D, 4-B
+4. FILL IN THE BLANKS (ખાલી જગ્યા):
+   - Read sentence strictly left-to-right. Assign Blank 1, Blank 2, Blank 3 in exact order.
+   - Verify each word fits grammatically & factually in THAT exact blank.
+   - Output ONLY: 1: word1 | 2: word2 | 3: word3
+5. SEQUENCE / ORDERING (ક્રમમાં ગોઠવો):
+   - Output strictly the sequence numbers. Example: 3, 1, 4, 2
+""".trimIndent()
+
+        callGeminiVision(base64Img, strictPrompt) { answer ->
+            if (answer.startsWith("SEARCH:", ignoreCase = true)) {
+                val query = answer.substringAfter(":").trim()
+                showAndSpeak("Web...", speak = false)
+                searchTavily(query) { webContext ->
+                    val finalPrompt = """
+Web search facts:
+$webContext
+
+Using the facts above and reading the image strictly TOP-TO-BOTTOM and LEFT-TO-RIGHT, solve the quiz question.
+Follow STRICT OUTPUT RULES (NO explanation, NO extra words):
+- MCQ: ONLY option letter/number (e.g. B)
+- TRUE/FALSE: ONLY સાચું or ખોટું
+- MATCH (જોડકાં): Strictly Left 1,2,3,4 order without swapping -> 1-C, 2-A, 3-D, 4-B
+- BLANKS (ખાલી જગ્યા): Strictly left-to-right order -> 1: word1 | 2: word2 | 3: word3
+- SEQUENCE: ONLY numbers in order (e.g. 3, 1, 4, 2)
+""".trimIndent()
+                    callGeminiVision(base64Img, finalPrompt) { finalAns ->
+                        showAndSpeak(finalAns, speak = true)
+                    }
+                }
+            } else {
+                showAndSpeak(answer, speak = true)
+            }
+        }
+    }
+
+    private fun callGeminiVision(base64Img: String, promptText: String, onResult: (String) -> Unit) {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiKey"
+
+        val bodyJson = JSONObject().apply {
+            put("contents", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().put("text", promptText))
+                        put(JSONObject().apply {
+                            put("inline_data", JSONObject().apply {
+                                put("mime_type", "image/jpeg")
+                                put("data", base64Img)
+                            })
+                        })
+                    })
+                })
+            })
+            // temperature = 0.0 જેથી જવાબોની અદલાબદલી ન થાય
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.0)
+                put("topP", 0.1)
+                put("topK", 1)
+                put("maxOutputTokens", 80)
+            })
+        }
+
+        val request = Request.Builder()
+            .url(url)
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+            .build()
+
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                showAndSpeak("Net Err", speak = false)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val resBody = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    showAndSpeak("Err ${response.code}", speak = false)
+                    return
+                }
+                try {
+                    val json = JSONObject(resBody)
+                    val text = json.getJSONArray("candidates")
+                        .getJSONObject(0)
+                        .getJSONObject("content")
+                        .getJSONArray("parts")
+                        .getJSONObject(0)
+                        .getString("text")
+                        .trim()
+                    onResult(text)
+                } catch (e: Exception) {
+                    showAndSpeak("Parse Err", speak = false)
+                }
+            }
+        })
+    }
+
+    private fun searchTavily(query: String, onResult: (String) -> Unit) {
+        val url = "https://api.tavily.com/search"
+        val bodyJson = JSONObject().apply {
+            put("api_key", tavilyKey)
+            put("query", query)
+            put("max_results", 3)
+            put("include_answer", true)
+        }
+        val request = Request.Builder()
+            .url(url)
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+            .build()
+
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                onResult("No web data available.")
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val resBody = response.body?.string() ?: ""
+                try {
+                    val json = JSONObject(resBody)
+                    val sb = StringBuilder()
+                    if (json.has("answer") && !json.isNull("answer")) {
+                        sb.append(json.getString("answer")).append("\n")
+                    }
+                    val results = json.optJSONArray("results")
+                    if (results != null) {
+                        for (i in 0 until results.length()) {
+                            val item = results.getJSONObject(i)
+                            sb.append("- ").append(item.optString("content", "")).append("\n")
+                        }
+                    }
+                    onResult(sb.toString())
+                } catch (e: Exception) {
+                    onResult("No web data available.")
+                }
+            }
+        })
+    }
+
+    override fun onDestroy() {
+        try {
+            if (::floatingView.isInitialized) windowManager.removeView(floatingView)
+        } catch (_: Exception) {}
+        virtualDisplay?.release()
+        imageReader?.close()
+        mediaProjection?.stop()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}
